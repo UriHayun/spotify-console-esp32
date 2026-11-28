@@ -38,44 +38,6 @@ bool draw_jpg_block(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bmp)
     return true;
 }
 
-}  // namespace
-
-namespace Display {
-
-void init() {
-    tft.begin();
-    tft.setRotation(1);  // Landscape (320x170)
-    TJpgDec.setSwapBytes(true);
-    TJpgDec.setCallback(draw_jpg_block);
-    tft.fillScreen(TFT_BLACK);
-
-    tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    tft.setTextSize(2);
-    tft.setCursor(10, 10);
-
-    if (font_render.loadFont(binaryttf, sizeof(binaryttf)) == 0) {
-        font_render.setDrawer(tft);
-        is_font_loaded = true;
-    } else {
-        Serial.println("OpenFontRender initialization failed");
-    }
-
-    tft.println("Initializing display...");
-}
-
-void render(const TrackInfo &track_info) {
-    if (!track_info.success || track_info.title.isEmpty()) {
-        Render::non_playing();
-        return;
-    }
-
-    Render::all(track_info);
-}
-
-}  // namespace Display
-
-namespace Display::Render::Detail {
-
 // Formats seconds as "m:ss"
 std::string format_mins_secs(unsigned long total_secs) {
     const unsigned long mins = total_secs / 60;
@@ -86,14 +48,6 @@ std::string format_mins_secs(unsigned long total_secs) {
     }
 
     return std::to_string(mins) + ':' + std::to_string(secs);
-}
-
-void invalidate_caches() {
-    render_cache.title = "";
-    render_cache.artists = "";
-    render_cache.album_cover_url = "";
-    render_cache.progress_secs = std::numeric_limits<unsigned long>::max();
-    render_cache.duration_secs = std::numeric_limits<unsigned long>::max();
 }
 
 // Shortens text (track metadata) to fit inside the screen - appends "..." until it fits in
@@ -118,9 +72,45 @@ String fit_text(String text, std::int16_t max_width) {
     return text + "...";
 }
 
-}  // namespace Display::Render::Detail
+struct RenderCache {
+    String title;
+    String artists;
+    String album_cover_url;
+    unsigned long progress_secs = std::numeric_limits<unsigned long>::max();
+    unsigned long duration_secs = std::numeric_limits<unsigned long>::max();
+    bool non_playing_shown = false;
+};
+
+RenderCache render_cache;
+
+void invalidate_caches() {
+    render_cache.title = "";
+    render_cache.artists = "";
+    render_cache.album_cover_url = "";
+    render_cache.progress_secs = std::numeric_limits<unsigned long>::max();
+    render_cache.duration_secs = std::numeric_limits<unsigned long>::max();
+}
+
+}  // namespace
 
 namespace Display::Render {
+
+namespace {
+
+struct Rectangle {
+    // Coordinates on display
+    const int x;
+    const int y;
+
+    // Size
+    const int w;
+    const int h;
+
+    constexpr Rectangle padded(int padding_pct) const {
+        const int padding = (std::min(w, h) * padding_pct) / 100;
+        return {x + padding, y + padding, w - 2 * padding, h - 2 * padding};
+    }
+};
 
 void progress_bar(unsigned long progress_ms, unsigned long duration_ms) {
     // Avoid division by 0 (undefined behavior)
@@ -159,7 +149,7 @@ void progress_bar(unsigned long progress_ms, unsigned long duration_ms) {
 void time_label(unsigned long progress_ms, unsigned long duration_ms) {
     constexpr Rectangle label_area{10, 146, 300, 16};
 
-    auto &cache = Detail::render_cache;
+    auto &cache = render_cache;
 
     const unsigned long progress_secs = progress_ms / 1000;
     const unsigned long duration_secs = duration_ms / 1000;
@@ -170,7 +160,7 @@ void time_label(unsigned long progress_ms, unsigned long duration_ms) {
     }
 
     const std::string label_txt =
-        Detail::format_mins_secs(progress_secs) + '/' + Detail::format_mins_secs(duration_secs);
+        format_mins_secs(progress_secs) + '/' + format_mins_secs(duration_secs);
 
     // Clear the whole area: the text width changes
     tft.fillRect(label_area.x, label_area.y, label_area.w, label_area.h, TFT_BLACK);
@@ -190,7 +180,7 @@ void album_cover(const String &url) {
 
     tft.drawRect(outline.x, outline.y, outline.w, outline.h, TFT_DARKGREY);
 
-    auto &cache = Detail::render_cache;
+    auto &cache = render_cache;
 
     if (url.isEmpty()) {
         tft.fillRect(img.x, img.y, img.w, img.h, TFT_BLACK);
@@ -259,7 +249,7 @@ void album_cover(const String &url) {
 }
 
 void non_playing() {
-    if (Detail::render_cache.non_playing_shown) {
+    if (render_cache.non_playing_shown) {
         return;
     }
 
@@ -275,14 +265,14 @@ void non_playing() {
     // Restore default for the other functions
     tft.setTextDatum(TL_DATUM);
 
-    Detail::invalidate_caches();
-    Detail::render_cache.non_playing_shown = true;
+    invalidate_caches();
+    render_cache.non_playing_shown = true;
 }
 
 void metadata(const String &title, const String &artists) {
     constexpr Rectangle rect_area{86, 10, 224, 66};
 
-    auto &cache = Detail::render_cache;
+    auto &cache = render_cache;
 
     if (!is_font_loaded) {
         return;
@@ -299,21 +289,19 @@ void metadata(const String &title, const String &artists) {
     // Draw track metadata
     font_render.setFontSize(16);
     font_render.setFontColor(TFT_WHITE, TFT_BLACK);
-    font_render.drawString(
-        Detail::fit_text(title, rect_area.w).c_str(), rect_area.x, rect_area.y + 6);
+    font_render.drawString(fit_text(title, rect_area.w).c_str(), rect_area.x, rect_area.y + 6);
 
     // Artist names
     font_render.setFontSize(12);
     font_render.setFontColor(TFT_LIGHTGREY, TFT_BLACK);
-    font_render.drawString(
-        Detail::fit_text(artists, rect_area.w).c_str(), rect_area.x, rect_area.y + 34);
+    font_render.drawString(fit_text(artists, rect_area.w).c_str(), rect_area.x, rect_area.y + 34);
 
     cache.title = title;
     cache.artists = artists;
 }
 
 void all(const TrackInfo &track_info) {
-    auto &cache = Detail::render_cache;
+    auto &cache = render_cache;
 
     // Wipe out non-playing display before rendering the track
     if (cache.non_playing_shown) {
@@ -327,4 +315,40 @@ void all(const TrackInfo &track_info) {
     Render::time_label(track_info.progress_ms, track_info.duration_ms);
 }
 
+}  // namespace
+
 }  // namespace Display::Render
+
+namespace Display {
+
+void init() {
+    tft.begin();
+    tft.setRotation(1);  // Landscape (320x170)
+    TJpgDec.setSwapBytes(true);
+    TJpgDec.setCallback(draw_jpg_block);
+    tft.fillScreen(TFT_BLACK);
+
+    tft.setTextColor(TFT_WHITE, TFT_BLACK);
+    tft.setTextSize(2);
+    tft.setCursor(10, 10);
+
+    if (font_render.loadFont(binaryttf, sizeof(binaryttf)) == 0) {
+        font_render.setDrawer(tft);
+        is_font_loaded = true;
+    } else {
+        Serial.println("OpenFontRender initialization failed");
+    }
+
+    tft.println("Initializing display...");
+}
+
+void render(const TrackInfo &track_info) {
+    if (!track_info.success || track_info.title.isEmpty()) {
+        Render::non_playing();
+        return;
+    }
+
+    Render::all(track_info);
+}
+
+}  // namespace Display
