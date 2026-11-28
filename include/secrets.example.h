@@ -36,11 +36,11 @@ constexpr char CLIENT_SECRET[] = "<your_client_secret";
 //
 // - Run this command in your terminal (insert your: "code", redirect URI, client ID, client
 //                                                                                    secret):
-//    curl -X POST https://accounts.spotify.com/api/token \
-//      -d grant_type=authorization_code \
-//      -d "code=<YOUR_CODE>" \
-//      -d "redirect_uri=<YOUR_REDIRECT_URI \
-//      -d client_id=<YOUR_CLIENT_ID> \
+//    curl -X POST https://accounts.spotify.com/api/token
+//      -d grant_type=authorization_code
+//      -d "code=<YOUR_CODE>"
+//      -d "redirect_uri=<YOUR_REDIRECT_URI
+//      -d client_id=<YOUR_CLIENT_ID>
 //      -d client_secret=<YOUR_CLIENT_SECRET>
 //
 // - Paste "refresh_token" from the command above

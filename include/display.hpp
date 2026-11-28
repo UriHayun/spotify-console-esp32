@@ -37,7 +37,7 @@ String fit_text(String text, std::int16_t max_width);
 
 namespace Display::Render {
 
-struct Rect {
+struct Rectangle {
     // Coordinates on display
     const int x;
     const int y;
@@ -46,7 +46,7 @@ struct Rect {
     const int w;
     const int h;
 
-    constexpr Rect padded(int padding_pct) const {
+    constexpr Rectangle padded(int padding_pct) const {
         const int padding = (std::min(w, h) * padding_pct) / 100;
         return {x + padding, y + padding, w - 2 * padding, h - 2 * padding};
     }

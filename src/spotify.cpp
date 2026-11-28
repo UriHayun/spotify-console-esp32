@@ -37,8 +37,6 @@ constexpr unsigned long SHORT_LIVED_TOKEN_DIVISOR = 2;
 // PEM-encoded CA certificate trusted to validate api.spotify.com's TLS certificate chain
 // Include the "-----BEGIN CERTIFICATE-----" and "-----END CERTIFICATE-----" lines
 // Keep certificate verification enabled, do not replace this with setInsecure()
-//
-// C++ raw string literal (R"(...)") preserves leading spaces - flush left
 constexpr char ROOT_CA[] = R"(
 -----BEGIN CERTIFICATE-----
 MIIDjjCCAnagAwIBAgIQAzrx5qcRqaC7KGSxHQn65TANBgkqhkiG9w0BAQsFADBh

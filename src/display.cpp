@@ -1,8 +1,12 @@
 #include "display.hpp"
+#include "fonts/binaryttf.h"
 #include "spotify.hpp"
 
 #include <HTTPClient.h>
+// clang-format off
 #include <TFT_eSPI.h>
+#include <OpenFontRender.h>
+// clang-format on
 #include <TJpg_Decoder.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -19,6 +23,9 @@ using Spotify::TrackInfo;
 namespace {
 
 TFT_eSPI tft;
+
+OpenFontRender font_render;
+bool is_font_loaded = false;
 
 constexpr std::chrono::seconds ALBUM_COVER_DOWNLOAD_TIMEOUT_SECS{5};
 
@@ -45,6 +52,14 @@ void init() {
     tft.setTextColor(TFT_WHITE, TFT_BLACK);
     tft.setTextSize(2);
     tft.setCursor(10, 10);
+
+    if (font_render.loadFont(binaryttf, sizeof(binaryttf)) == 0) {
+        font_render.setDrawer(tft);
+        is_font_loaded = true;
+    } else {
+        Serial.println("OpenFontRender initialization failed");
+    }
+
     tft.println("Initializing display...");
 }
 
@@ -82,14 +97,22 @@ void invalidate_caches() {
 }
 
 // Shortens text (track metadata) to fit inside the screen - appends "..." until it fits in
-// max_width pixels. Measures with the current text size, so call it after setTextSize()
+// max_width pixels using OpenFontRender's text measurement
 String fit_text(String text, std::int16_t max_width) {
-    if (tft.textWidth(text) <= max_width) {
+    if (font_render.getTextWidth("%s", text.c_str()) <= max_width) {
         return text;
     }
 
-    while (text.length() > 0 && tft.textWidth(text + "...") > max_width) {
-        text.remove(text.length() - 1);
+    while (
+        text.length() > 0 && font_render.getTextWidth("%s", (text + "...").c_str()) > max_width) {
+        std::size_t last = text.length() - 1;
+
+        // Move backwards over UTF-8 continuation bytes
+        while (last > 0 && (static_cast<uint8_t>(text[last]) & 0xC0) == 0x80) {
+            last--;
+        }
+
+        text.remove(last);
     }
 
     return text + "...";
@@ -106,8 +129,8 @@ void progress_bar(unsigned long progress_ms, unsigned long duration_ms) {
         return;
     }
 
-    constexpr Rect outline{10, 120, 300, 20};
-    constexpr Rect progress_bar_padded = outline.padded(10);  // Padding in %
+    constexpr Rectangle outline{10, 120, 300, 20};
+    constexpr Rectangle progress_bar_padded = outline.padded(10);  // Padding in %
 
     // Draw rectangled-shaped outline
     tft.drawRect(outline.x, outline.y, outline.w, outline.h, TFT_NAVY);
@@ -134,7 +157,7 @@ void progress_bar(unsigned long progress_ms, unsigned long duration_ms) {
 }
 
 void time_label(unsigned long progress_ms, unsigned long duration_ms) {
-    constexpr Rect label_area{10, 146, 300, 16};
+    constexpr Rectangle label_area{10, 146, 300, 16};
 
     auto &cache = Detail::render_cache;
 
@@ -152,7 +175,6 @@ void time_label(unsigned long progress_ms, unsigned long duration_ms) {
     // Clear the whole area: the text width changes
     tft.fillRect(label_area.x, label_area.y, label_area.w, label_area.h, TFT_BLACK);
 
-    tft.setTextWrap(false);
     tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
     tft.setTextSize(2);
     tft.setCursor(label_area.x, label_area.y);
@@ -163,8 +185,8 @@ void time_label(unsigned long progress_ms, unsigned long duration_ms) {
 }
 
 void album_cover(const String &url) {
-    constexpr Rect outline{10, 10, 66, 66};
-    constexpr Rect img{outline.x + 1, outline.y + 1, outline.w - 2, outline.h - 2};
+    constexpr Rectangle outline{10, 10, 66, 66};
+    constexpr Rectangle img{outline.x + 1, outline.y + 1, outline.w - 2, outline.h - 2};
 
     tft.drawRect(outline.x, outline.y, outline.w, outline.h, TFT_DARKGREY);
 
@@ -241,7 +263,7 @@ void non_playing() {
         return;
     }
 
-    constexpr Rect label_position{160, 85, 0, 0};  // Screen center (320x170)
+    constexpr Rectangle label_position{160, 85, 0, 0};  // Screen center (320x170)
 
     tft.fillScreen(TFT_NAVY);
 
@@ -258,9 +280,13 @@ void non_playing() {
 }
 
 void metadata(const String &title, const String &artists) {
-    constexpr Rect area{86, 10, 224, 66};
+    constexpr Rectangle rect_area{86, 10, 224, 66};
 
     auto &cache = Detail::render_cache;
+
+    if (!is_font_loaded) {
+        return;
+    }
 
     if (title == cache.title && artists == cache.artists) {
         return;
@@ -268,22 +294,19 @@ void metadata(const String &title, const String &artists) {
 
     // Clear previous text inside this Rect only when song changes -
     // prevent flashing of unstyled content (FOUC)
-    tft.fillRect(area.x, area.y, area.w, area.h, TFT_BLACK);
+    tft.fillRect(rect_area.x, rect_area.y, rect_area.w, rect_area.h, TFT_BLACK);
 
-    // Prevent long titles from wrapping onto the next line or falling off-screen
-    tft.setTextWrap(false);
+    // Draw track metadata
+    font_render.setFontSize(16);
+    font_render.setFontColor(TFT_WHITE, TFT_BLACK);
+    font_render.drawString(
+        Detail::fit_text(title, rect_area.w).c_str(), rect_area.x, rect_area.y + 6);
 
-    // Draw track name
-    tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    tft.setTextSize(2);
-    tft.setCursor(area.x, area.y + 6);
-    tft.print(Detail::fit_text(title, area.w));
-
-    // Draw track artist/s name/s
-    tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-    tft.setTextSize(1);
-    tft.setCursor(area.x, area.y + 34);
-    tft.print(Detail::fit_text(artists, area.w));
+    // Artist names
+    font_render.setFontSize(12);
+    font_render.setFontColor(TFT_LIGHTGREY, TFT_BLACK);
+    font_render.drawString(
+        Detail::fit_text(artists, rect_area.w).c_str(), rect_area.x, rect_area.y + 34);
 
     cache.title = title;
     cache.artists = artists;
