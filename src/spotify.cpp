@@ -30,7 +30,8 @@ constexpr unsigned long SPOTIFY_POLL_INTERVAL_MS = 4000;
 constexpr char NTP_SERVER[] = "pool.ntp.org";
 constexpr std::string_view SPOTIFY_PLAYER_ENDPOINT = "https://api.spotify.com/v1/me/player/";
 constexpr std::chrono::milliseconds NTP_SYNC_TIMEOUT_MS = 20'000ms;
-constexpr unsigned long REFRESH_MARGIN_MS = 5UL * 60 * 1000;  // Refresh 5 minutes early
+constexpr unsigned long REFRESH_MARGIN_MS =
+    5UL * 60 * 1000;  // Refresh access token 5 minutes early
 constexpr unsigned long SHORT_LIVED_TOKEN_DIVISOR = 2;
 
 // PEM-encoded CA certificate trusted to validate api.spotify.com's TLS certificate chain
@@ -143,7 +144,7 @@ String fetch_access_token(bool force_refresh = false) {
     return token;
 }
 
-template <typename RequestFn> int execute_with_token_retry(RequestFn request) {
+template <typename T> int execute_with_token_retry(T request) {
     String access_token = fetch_access_token();
     if (access_token.isEmpty()) {
         Serial.println("No access token available");
@@ -273,14 +274,15 @@ TrackInfo fetch_curr_track_info() {
         }
 
         http.addHeader("Authorization", "Bearer " + access_token);
-        int http_code = http.GET();
+        const int http_code = http.GET();
 
-        if (http_code == HTTP_CODE_OK) {
+        // Only a 200 has a body. Reading one after a 204 blocks.
+        switch (http_code) {
+        case HTTP_CODE_OK:
             payload = http.getString();
-        } else if (http_code > 0) {
-            Serial.printf("Spotify error (%d): %s\n", http_code, http.getString().c_str());
-        } else {
-            Serial.printf("HTTP %d: connection failed or blocked\n", http_code);
+            break;
+        default:
+            break;
         }
 
         http.end();
@@ -336,8 +338,8 @@ TrackInfo fetch_curr_track_info() {
         break;
 
     case (HTTP_CODE_UNAUTHORIZED):
-        // Reached only if the initial request and the forced token refresh both returned
-        // HTTP 401
+        // Reached only if the initial request and the forced token refresh
+        // both returned HTTP 401
         Serial.println(
             "HTTP 401: still unauthorized after token refresh - giving up for this poll");
         break;
