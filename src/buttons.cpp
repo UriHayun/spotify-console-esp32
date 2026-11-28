@@ -9,7 +9,7 @@ namespace {
 constexpr std::uint8_t PIN_PREV = 0;
 constexpr std::uint8_t PIN_NEXT = 14;
 constexpr std::uint32_t DEBOUNCE_MS = 40;
-constexpr std::uint32_t LONG_PRESS_MS = 600;
+constexpr std::uint32_t LONG_PRESS_MS = 150;
 
 enum class Gesture { None, Tap, LongPress };
 
