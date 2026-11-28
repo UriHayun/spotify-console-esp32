@@ -8,9 +8,9 @@
 
 #include <cstdint>
 
-Spotify::TrackInfo curr_track_info;
-
 namespace {
+
+Spotify::TrackInfo curr_track_info;
 
 // Speed at which data is sent over a serial communication cable (bps)
 constexpr unsigned long MONITOR_BAUD_RATE_BPS = 115'200;
