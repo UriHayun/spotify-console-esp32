@@ -289,7 +289,7 @@ TrackInfo fetch_curr_track_info() {
 
     switch (http_code) {
     case (HTTP_CODE_OK): {
-        Serial.printf("Received response from Spotify API: %s\n", payload.c_str());
+        Serial.println("HTTP 200: received response from Spotify API");
 
         JsonDocument doc;
         DeserializationError err = deserializeJson(doc, payload);
@@ -303,30 +303,36 @@ TrackInfo fetch_curr_track_info() {
 
         const unsigned long progress_ms = doc["progress_ms"] | 0UL;
 
-        if (!doc["item"].isNull()) {
-            const JsonObjectConst item = doc["item"];
-            const bool is_episode = item["type"] == "episode";
-
-            // Parse track information from the JSON response
-            track_info.title = item["name"].as<String>();
-            track_info.artists = is_episode ? item["show"]["name"].as<String>()
-                                            : item["artists"][0]["name"].as<String>();
-            // Album cover URL (images array is ordered by size - biggest to smallest)
-            JsonArrayConst imgs = is_episode ? item["images"].as<JsonArrayConst>()
-                                             : item["album"]["images"].as<JsonArrayConst>();
-            if (imgs.isNull() || imgs.size() == 0) {
-                track_info.album_cover_url = "";
-                return track_info;
-            }
-            track_info.album_cover_url = imgs[imgs.size() - 1]["url"].as<String>();
-
-            track_info.progress_ms = progress_ms;
-            track_info.duration_ms = doc["item"]["duration_ms"].as<unsigned long>();
-            track_info.success = true;
-        } else {
+        if (doc["item"].isNull()) {
             Serial.println("There was no active playback found (track data is NULL)");
+            break;
         }
 
+        const JsonObjectConst item = doc["item"];
+        const bool is_episode = item["type"] == "episode";
+
+        // Parse track information from the JSON response
+        track_info.title = item["name"].as<String>();
+        track_info.artists = is_episode ? item["show"]["name"].as<String>()
+                                        : item["artists"][0]["name"].as<String>();
+        // Album cover URL (images array is ordered by size - biggest to smallest)
+        JsonArrayConst imgs = is_episode ? item["images"].as<JsonArrayConst>()
+                                         : item["album"]["images"].as<JsonArrayConst>();
+        if (imgs.isNull() || imgs.size() == 0) {
+            track_info.album_cover_url = "";
+            return track_info;
+        }
+        track_info.album_cover_url = imgs[imgs.size() - 1]["url"].as<String>();
+
+        track_info.progress_ms = progress_ms;
+        track_info.duration_ms = doc["item"]["duration_ms"].as<unsigned long>();
+        track_info.success = true;
+
+        Serial.printf("Raw parsed: \"%s\" by %s, %lu/%lu ms\n\n",
+            track_info.title.c_str(),
+            track_info.artists.c_str(),
+            track_info.progress_ms,
+            track_info.duration_ms);
         break;
     }
 
