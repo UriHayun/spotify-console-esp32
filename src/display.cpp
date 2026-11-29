@@ -1,5 +1,6 @@
 #include "display.hpp"
 #include "fonts/binaryttf.h"
+#include "net.hpp"
 #include "spotify.hpp"
 
 #include <HTTPClient.h>
@@ -73,11 +74,9 @@ String fit_text(String text, std::int16_t max_width) {
 }
 
 struct RenderCache {
-    String title;
-    String artists;
-    String album_cover_url;
-    unsigned long progress_secs = std::numeric_limits<unsigned long>::max();
-    unsigned long duration_secs = std::numeric_limits<unsigned long>::max();
+    String title, artists, album_cover_url;
+    unsigned long progress_secs = std::numeric_limits<unsigned long>::max(),
+                  duration_secs = std::numeric_limits<unsigned long>::max();
     bool non_playing_shown = false;
 };
 
@@ -193,7 +192,7 @@ void album_cover(const String &url) {
     }
 
     WiFiClientSecure client;
-    Spotify::Detail::configure_tls(client);
+    Net::configure_tls(client);
 
     HTTPClient http;
     if (!http.begin(client, url)) {

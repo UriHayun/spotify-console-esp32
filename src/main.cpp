@@ -1,5 +1,6 @@
 #include "buttons.hpp"
 #include "display.hpp"
+#include "net.hpp"
 #include "spotify.hpp"
 #include "wifi.hpp"
 
@@ -16,8 +17,7 @@ Spotify::TrackInfo curr_track_info;
 constexpr unsigned long MONITOR_BAUD_RATE_BPS = 115'200;
 
 std::uint32_t refetch_at_ms = 0;
-constexpr unsigned long SERIAL_WAIT_TIMEOUT_MS = 3000;
-constexpr unsigned long SPOTIFY_REFETCH_DELAY_MS = 400;
+constexpr unsigned long SERIAL_WAIT_TIMEOUT_MS = 3000, SPOTIFY_REFETCH_DELAY_MS = 400;
 
 }  // namespace
 
@@ -37,7 +37,7 @@ void setup() {
 
     // Sync clock via NTP so TLS certificate validation succeeds
     // (prevent 1970 Unix Epoch default time problem)
-    if (Spotify::Detail::sync_device_ntp()) {
+    if (Net::sync_device_ntp()) {
         Serial.println("Time synchronized successfully!");
     } else {
         Serial.println("NTP time sync failed. TLS certificate validation might fail");

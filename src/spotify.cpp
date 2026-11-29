@@ -1,5 +1,5 @@
 #include "spotify.hpp"
-#include "esp_sntp.h"
+#include "net.hpp"
 #include "secrets.h"
 
 #include <Arduino.h>
@@ -9,13 +9,10 @@
 #include <WiFiClientSecure.h>
 
 #include <array>
-#include <atomic>
-#include <chrono>
 #include <format>
 #include <mutex>
 #include <string>
 #include <string_view>
-#include <thread>
 
 namespace {
 
@@ -23,12 +20,9 @@ using namespace std::chrono_literals;
 
 std::mutex token_mutex;
 String token = "";
-unsigned long token_acquired_ms = 0;
-unsigned long token_effective_lifetime_ms = 0;
-std::atomic<bool> is_ntp_synced = false;
-constexpr unsigned long SPOTIFY_POLL_INTERVAL_MS = 4000;
-constexpr char NTP_SERVER[] = "pool.ntp.org";
+unsigned long token_acquired_ms = 0, token_effective_lifetime_ms = 0;
 constexpr std::string_view SPOTIFY_PLAYER_ENDPOINT = "https://api.spotify.com/v1/me/player/";
+constexpr unsigned long SPOTIFY_POLL_INTERVAL_MS = 4000;
 constexpr std::chrono::milliseconds NTP_SYNC_TIMEOUT_MS = 20'000ms;
 constexpr unsigned long REFRESH_MARGIN_MS =
     5UL * 60 * 1000;  // Refresh access token 5 minutes early
@@ -82,7 +76,7 @@ String fetch_access_token(bool force_refresh = false) {
     }
 
     WiFiClientSecure client;
-    if (!Spotify::Detail::configure_tls(client)) {
+    if (!Net::configure_tls(client)) {
         return "";
     }
 
@@ -203,7 +197,7 @@ constexpr std::string_view get_http_method_for(PlayerCommand cmd) {
 
     const int http_code = execute_with_token_retry([&](const String &access_token) {
         WiFiClientSecure client;
-        // if (!Detail::configure_tls(client)) {
+        // if (!Net::configure_tls(client)) {
         //     return -1;
         // }
         client.setInsecure();  // TEMPORARY
@@ -257,7 +251,7 @@ TrackInfo fetch_curr_track_info() {
 
     const int http_code = execute_with_token_retry([&](const String &access_token) {
         WiFiClientSecure client;
-        if (!Detail::configure_tls(client)) {
+        if (!Net::configure_tls(client)) {
             return -1;
         }
 
@@ -273,6 +267,12 @@ TrackInfo fetch_curr_track_info() {
 
         http.addHeader("Authorization", "Bearer " + access_token);
         const int http_code = http.GET();
+
+        Serial.printf("GET, HTTP code: %d (%s), heap: %lu, RSSI: %ddBm\n",
+            http_code,
+            HTTPClient::errorToString(http_code).c_str(),
+            ESP.getFreeHeap(),
+            WiFi.RSSI());
 
         // Only a 200 has a body. Reading one after a 204 blocks.
         switch (http_code) {
@@ -376,58 +376,3 @@ bool play_playback() { return send_player_cmd(PlayerCommand::Play); }
 bool pause_playback() { return send_player_cmd(PlayerCommand::Pause); }
 
 }  // namespace Spotify
-
-namespace Spotify::Detail {
-
-// Solves Unix Epoch default time problem by syncing the time with NTP,
-// in order to validate TLS certificates for HTTPS requests (prevents 1970 clock default
-// error)
-bool sync_device_ntp() {
-    using namespace std::chrono;
-    using namespace std::chrono_literals;
-
-    // Cannot resume if not connected to Wi-Fi
-    if (WiFi.status() != WL_CONNECTED) {
-        return false;
-    }
-
-    is_ntp_synced.store(false, std::memory_order_relaxed);
-    esp_sntp_set_time_sync_notification_cb([](struct timeval *) {
-        is_ntp_synced.store(true, std::memory_order_release);
-        Serial.println("SNTP time synchronized via callback");
-    });
-
-    if (!esp_sntp_enabled()) {
-        esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
-        esp_sntp_setservername(0, NTP_SERVER);
-        esp_sntp_init();
-    } else {
-        esp_sntp_restart();  // Already running - force a fresh request
-    }
-
-    const auto start = steady_clock::now();
-    Serial.print("Waiting for NTP time sync: ");
-
-    while (!is_ntp_synced.load(std::memory_order_acquire)) {
-        if (steady_clock::now() - start >= NTP_SYNC_TIMEOUT_MS) {
-            Serial.println();
-            return false;
-        }
-        Serial.print('.');
-        std::this_thread::sleep_for(500ms);
-    }
-
-    return true;
-}
-
-bool configure_tls(WiFiClientSecure &client) {
-    // client.setCACert(ROOT_CA);
-    client.setInsecure();
-
-    client.setHandshakeTimeout(10);
-    client.setTimeout(8);
-
-    return true;
-}
-
-}  // namespace Spotify::Detail

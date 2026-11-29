@@ -28,10 +28,3 @@ void update_curr_track_info(TrackInfo &current_track);
 [[nodiscard]] bool pause_playback();
 
 }  // namespace Spotify
-
-namespace Spotify::Detail {
-
-bool sync_device_ntp();
-bool configure_tls(WiFiClientSecure &client);
-
-}  // namespace Spotify::Detail
