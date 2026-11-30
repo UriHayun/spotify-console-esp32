@@ -1,4 +1,5 @@
 #include "display.hpp"
+#include "bidi.hpp"
 #include "fonts/binaryttf.h"
 #include "net.hpp"
 #include "spotify.hpp"
@@ -29,6 +30,21 @@ OpenFontRender font_render;
 bool is_font_loaded = false;
 
 constexpr std::chrono::seconds ALBUM_COVER_DOWNLOAD_TIMEOUT_SECS{5};
+
+struct Rectangle {
+    // Coordinates on display
+    const int x;
+    const int y;
+
+    // Size
+    const int w;
+    const int h;
+
+    constexpr Rectangle padded(int padding_pct) const {
+        const int padding = (std::min(w, h) * padding_pct) / 100;
+        return {x + padding, y + padding, w - 2 * padding, h - 2 * padding};
+    }
+};
 
 // TJpg_Decoder calls this for each decoded block
 bool draw_jpg_block(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bmp) {
@@ -95,21 +111,6 @@ void invalidate_caches() {
 namespace Display::Render {
 
 namespace {
-
-struct Rectangle {
-    // Coordinates on display
-    const int x;
-    const int y;
-
-    // Size
-    const int w;
-    const int h;
-
-    constexpr Rectangle padded(int padding_pct) const {
-        const int padding = (std::min(w, h) * padding_pct) / 100;
-        return {x + padding, y + padding, w - 2 * padding, h - 2 * padding};
-    }
-};
 
 void progress_bar(unsigned long progress_ms, unsigned long duration_ms) {
     // Avoid division by 0 (undefined behavior)
@@ -288,12 +289,14 @@ void metadata(const String &title, const String &artists) {
     // Draw track metadata
     font_render.setFontSize(16);
     font_render.setFontColor(TFT_WHITE, TFT_BLACK);
-    font_render.drawString(fit_text(title, rect_area.w).c_str(), rect_area.x, rect_area.y + 6);
+    font_render.drawString(
+        Bidi::str_to_visual(fit_text(title, rect_area.w)).c_str(), rect_area.x, rect_area.y + 6);
 
     // Artist names
     font_render.setFontSize(12);
     font_render.setFontColor(TFT_LIGHTGREY, TFT_BLACK);
-    font_render.drawString(fit_text(artists, rect_area.w).c_str(), rect_area.x, rect_area.y + 34);
+    font_render.drawString(
+        Bidi::str_to_visual(fit_text(artists, rect_area.w)).c_str(), rect_area.x, rect_area.y + 34);
 
     cache.title = title;
     cache.artists = artists;

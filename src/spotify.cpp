@@ -1,4 +1,5 @@
 #include "spotify.hpp"
+#include "bidi.hpp"
 #include "net.hpp"
 #include "secrets.h"
 
@@ -268,9 +269,10 @@ TrackInfo fetch_curr_track_info() {
         http.addHeader("Authorization", "Bearer " + access_token);
         const int http_code = http.GET();
 
-        Serial.printf("GET, HTTP code: %d (%s), heap: %lu, RSSI: %ddBm\n",
-            http_code,
-            HTTPClient::errorToString(http_code).c_str(),
+        Serial.printf("GET, (%s), heap: %lu, RSSI: %ddBm\n",
+            HTTPClient::errorToString(http_code).isEmpty()
+                ? "no error"
+                : HTTPClient::errorToString(http_code).c_str(),
             ESP.getFreeHeap(),
             WiFi.RSSI());
 
@@ -329,8 +331,8 @@ TrackInfo fetch_curr_track_info() {
         track_info.success = true;
 
         Serial.printf("Raw parsed: \"%s\" by %s, %lu/%lu ms\n\n",
-            track_info.title.c_str(),
-            track_info.artists.c_str(),
+            Bidi::str_to_visual(track_info.title).c_str(),
+            Bidi::str_to_visual(track_info.artists).c_str(),
             track_info.progress_ms,
             track_info.duration_ms);
         break;
