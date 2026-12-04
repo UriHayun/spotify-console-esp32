@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -93,7 +94,8 @@ struct RenderCache {
     String title, artists, album_cover_url;
     unsigned long progress_secs = std::numeric_limits<unsigned long>::max(),
                   duration_secs = std::numeric_limits<unsigned long>::max();
-    bool non_playing_shown = false;
+    bool idle_shown = false;
+    std::optional<bool> is_playing_shown = std::nullopt;
 };
 
 RenderCache render_cache;
@@ -104,6 +106,7 @@ void invalidate_caches() {
     render_cache.album_cover_url = "";
     render_cache.progress_secs = std::numeric_limits<unsigned long>::max();
     render_cache.duration_secs = std::numeric_limits<unsigned long>::max();
+    render_cache.is_playing_shown.reset();
 }
 
 }  // namespace
@@ -147,7 +150,7 @@ void progress_bar(unsigned long progress_ms, unsigned long duration_ms) {
 }
 
 void time_label(unsigned long progress_ms, unsigned long duration_ms) {
-    constexpr Rectangle label_area{10, 146, 300, 16};
+    constexpr Rectangle label_area{10, 146, 270, 16};
 
     auto &cache = render_cache;
 
@@ -248,8 +251,21 @@ void album_cover(const String &url) {
     cache.album_cover_url = url;
 }
 
-void non_playing() {
-    if (render_cache.non_playing_shown) {
+constexpr int ICON_X = 298, ICON_Y = 154, ICON_R = 8;  // (290-306, 146-162)
+constexpr int GLYPH_H = ICON_R / 2;
+
+void state_outline() {
+    tft.drawCircle(ICON_X, ICON_Y, ICON_R, TFT_WHITE);
+    tft.fillCircle(ICON_X, ICON_Y, ICON_R - 1, TFT_BLACK);
+}
+
+void sideways_v(int x_base, int x_tip) {
+    tft.drawLine(x_base, ICON_Y - GLYPH_H, x_tip, ICON_Y, TFT_WHITE);
+    tft.drawLine(x_tip, ICON_Y, x_base, ICON_Y + GLYPH_H, TFT_WHITE);
+}
+
+void idle() {
+    if (render_cache.idle_shown) {
         return;
     }
 
@@ -266,7 +282,7 @@ void non_playing() {
     tft.setTextDatum(TL_DATUM);
 
     invalidate_caches();
-    render_cache.non_playing_shown = true;
+    render_cache.idle_shown = true;
 }
 
 void metadata(const String &title, const String &artists) {
@@ -306,18 +322,39 @@ void all(const TrackInfo &track_info) {
     auto &cache = render_cache;
 
     // Wipe out non-playing display before rendering the track
-    if (cache.non_playing_shown) {
+    if (cache.idle_shown) {
         tft.fillScreen(TFT_BLACK);
-        cache.non_playing_shown = false;
+        cache.idle_shown = false;
     }
 
     Render::metadata(track_info.title, track_info.artists);
     Render::album_cover(track_info.album_cover_url);
     Render::progress_bar(track_info.progress_ms, track_info.duration_ms);
     Render::time_label(track_info.progress_ms, track_info.duration_ms);
+
+    if (!cache.is_playing_shown) {
+        Render::state_outline();
+    }
+    if (cache.is_playing_shown != track_info.is_playing) {
+        Render::update_state(track_info.is_playing);
+    }
 }
 
 }  // namespace
+
+void update_state(bool is_playing) {
+    tft.fillCircle(ICON_X, ICON_Y, ICON_R - 1, TFT_BLACK);
+
+    if (is_playing) {  // (||)
+        tft.fillRect(ICON_X - 3, ICON_Y - GLYPH_H, 2, GLYPH_H * 2 + 1, TFT_WHITE);
+        tft.fillRect(ICON_X + 1, ICON_Y - GLYPH_H, 2, GLYPH_H * 2 + 1, TFT_WHITE);
+    } else {  // (<>)
+        sideways_v(ICON_X - 1, ICON_X - 1 - GLYPH_H);
+        sideways_v(ICON_X + 1, ICON_X + 1 + GLYPH_H);
+    }
+
+    render_cache.is_playing_shown = is_playing;
+}
 
 }  // namespace Display::Render
 
@@ -346,7 +383,7 @@ void init() {
 
 void render(const TrackInfo &track_info) {
     if (!track_info.success || track_info.title.isEmpty()) {
-        Render::non_playing();
+        Render::idle();
         return;
     }
 
