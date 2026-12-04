@@ -18,6 +18,19 @@ struct TrackInfo {
     bool success = false;
 };
 
+enum class PlaybackState {
+    Playing,  // is_playing = true
+    Paused,   // is_playing = false
+    Idle      // HTTP 204
+};
+
+inline PlaybackState playback_state(const TrackInfo &track) {
+    if (!track.success) {
+        return PlaybackState::Idle;
+    }
+    return track.is_playing ? PlaybackState::Playing : PlaybackState::Paused;
+}
+
 TrackInfo fetch_curr_track_info();
 void update_curr_track_info(TrackInfo &current_track);
 

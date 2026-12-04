@@ -52,7 +52,12 @@ void setup() {
 void loop() {
     // Continuously update currently playing track if connected to WiFi
     if (WiFi.status() == WL_CONNECTED) {
+        const bool local_is_playing = curr_track_info.is_playing;
         Spotify::update_curr_track_info(curr_track_info);
+
+        if (refetch_at_ms != 0) {
+            curr_track_info.is_playing = local_is_playing;
+        }
         Display::render(curr_track_info);
     }
 
@@ -69,18 +74,28 @@ void loop() {
 
         break;
 
-    case Buttons::Action::PlayPauseRequested:
+    case Buttons::Action::PlayPauseRequested: {
+        if (!curr_track_info.success || curr_track_info.title.isEmpty()) {
+            break;
+        }
+
         if (curr_track_info.is_playing ? Spotify::pause_playback() : Spotify::play_playback()) {
+            curr_track_info.is_playing = !curr_track_info.is_playing;
+
+            // Flip icon immediately instead of waiting for next Spotify poll
+            Display::Render::update_state(curr_track_info.is_playing);
+
             refetch_at_ms = millis() + SPOTIFY_REFETCH_DELAY_MS;
         }
 
         break;
+    }
 
     case Buttons::Action::None:
         break;
     }
 
-    if (refetch_at_ms != 0 && millis() >= refetch_at_ms) {
+    if (refetch_at_ms != 0 && static_cast<std::int32_t>(millis() - refetch_at_ms) >= 0) {
         refetch_at_ms = 0;
 
         const Spotify::TrackInfo fresh = Spotify::fetch_curr_track_info();
